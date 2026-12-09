@@ -1,0 +1,16 @@
+{
+  "lib_id": 0,
+  "lib_type": 0,
+  "trigger_time": "06:30:00",
+  "advance_ms": 120,
+  "prefetch_seconds": 90,
+  "max_attempts": 8,
+  "seat_preferences": [
+    {"mode": "names", "values": ["A区-012", "A区-013"]},
+    {"mode": "regex", "pattern": "^A区-"},
+    {"mode": "any"}
+  ],
+  "pushplus_token": "",
+  "wecom_webhook": "",
+  "cookie_file": "cookie.txt"
+}
