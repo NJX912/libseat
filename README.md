@@ -2,7 +2,9 @@
 
 针对「我去图书馆 / traceint」学校图书馆选座系统的 PC 端自动抢座工具。双击 `LibSeat.exe` 启动，在本地网页里设置时间和座位偏好，到点自动预约，结果推送到微信。
 
-> 只用于本人账号、当天座位。使用前请确认符合学校图书馆的使用规则。
+![界面预览](docs/screenshot.png)
+
+> 上图使用演示数据。只用于本人账号、当天座位，使用前请确认符合学校图书馆的使用规则。
 
 ## 1. 运行环境
 
@@ -61,6 +63,8 @@ Cookie 会过期。页面顶部登录状态变红、或抢座时提示「登录�
 | `logs/` | 源码/命令行模式的日志目录 |
 | `web/` | 页面源码（打包时已嵌入 exe，仅开发用） |
 | `server.py` / `bot.py` | 后端与抢座核心源码 |
+| `requirements.txt` | 源码运行/打包依赖 |
+| `docs/screenshot.png` | 界面预览 |
 | `start.bat` | 源码启动脚本（有 exe 时优先启动 exe） |
 | `app.py` | 早期 Tkinter 原型，已停用，可忽略或删除 |
 
@@ -68,6 +72,7 @@ Cookie 会过期。页面顶部登录状态变红、或抢座时提示「登录�
 
 ```bash
 cd /d/code/libseat
+py -I -m pip install -r requirements.txt
 py -I server.py            # 源码运行，浏览器自动打开
 py -I bot.py --check       # 只读：校验 Cookie、列场馆、打印偏好命中
 py -I bot.py --now         # 命令行立即抢一次
