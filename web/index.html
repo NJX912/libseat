@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LibSeat · 图书馆抢座助手</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563eb'/%3E%3Cpath d='M20 44V20h6v18h18v6z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">L</div>
+      <div class="brand-text">
+        <div class="brand-name">LibSeat</div>
+        <div class="brand-sub">图书馆抢座助手</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="conn" id="conn" title="与本地服务的连接状态"><span class="conn-dot"></span><span id="connText">连接中</span></div>
+      <div class="clock" id="clock">--:--:--</div>
+      <button class="pill login-pill" id="loginPill" title="点击检查登录">
+        <span class="dot"></span><span id="loginText">未检查登录</span>
+      </button>
+      <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="3.2"></circle>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.1.35.5.62.9.62H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.38z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="banner hidden" id="cookieBanner">
+    <div class="banner-icon">!</div>
+    <div class="banner-body">
+      <b>还没检测到 Cookie</b>
+      <span>在微信里打开图书馆选座页面，用 Fiddler 抓 <code>graphql</code> 请求的 Cookie，写入程序目录下的 <code>cookie.txt</code>。</span>
+    </div>
+    <button class="btn small ghost" id="btnDismissBanner">知道了</button>
+  </div>
+
+  <main class="grid">
+
+    <section class="col-main">
+
+      <div class="card hero" id="heroCard">
+        <div class="hero-glow"></div>
+        <div class="hero-row">
+          <div class="hero-left">
+            <div class="eyebrow" id="phaseEyebrow">准备就绪</div>
+            <div class="countdown" id="countdown">--:--:--</div>
+            <div class="hero-sub" id="phaseSub">设置抢座时间，点「开始等待」</div>
+          </div>
+          <div class="ring" id="ring">
+            <div class="ring-inner">
+              <span class="ring-value" id="ringValue">0%</span>
+              <span class="ring-label" id="ringLabel">待机</span>
+            </div>
+          </div>
+        </div>
+        <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+        <div class="hero-actions">
+          <button class="btn primary" id="btnStart">开始等待</button>
+          <button class="btn outline" id="btnNow">立即抢</button>
+          <button class="btn danger" id="btnStop" disabled>停止</button>
+          <div class="hero-meta" id="heroMeta"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>抢座设置</h2>
+          <span class="hint">今天 · <span id="todayLabel">--</span></span>
+        </div>
+
+        <div class="form-row">
+          <div class="field grow">
+            <label for="libSelect">场馆</label>
+            <select id="libSelect">
+              <option value="">尚未加载</option>
+            </select>
+          </div>
+          <button class="btn small ghost" id="btnRefreshLibs">刷新场馆</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="timeInput">抢座时间</label>
+            <input type="time" id="timeInput" step="1" value="06:30:00">
+          </div>
+          <div class="field">
+            <label for="advanceInput">提前毫秒</label>
+            <input type="number" id="advanceInput" min="0" max="2000" step="10" value="120">
+          </div>
+          <div class="field">
+            <label for="attemptsInput">最多尝试</label>
+            <input type="number" id="attemptsInput" min="1" max="30" value="8">
+          </div>
+        </div>
+
+        <div class="seat-stats" id="seatStats">
+          <span class="stat muted">选择场馆后可查看座位概况</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>座位偏好</h2>
+          <button class="btn small primary-soft" id="btnAddPref">+ 添加偏好</button>
+        </div>
+        <p class="muted">按顺序尝试：前面的抢不到会自动降级到下一项。</p>
+        <ul class="pref-list" id="prefList"></ul>
+        <div class="empty" id="prefEmpty">还没有偏好项，至少添加一个「任意座位」作为兜底。</div>
+      </div>
+
+    </section>
+
+    <aside class="col-side">
+
+      <div class="card">
+        <div class="card-head"><h2>运行状态</h2></div>
+        <ol class="timeline" id="timeline">
+          <li data-step="checking"><span class="dot"></span><div><b>检查登录</b><small>校验 Cookie 与账号</small></div></li>
+          <li data-step="waiting"><span class="dot"></span><div><b>等待触发</b><small>按设置时间倒计时</small></div></li>
+          <li data-step="prefetch"><span class="dot"></span><div><b>获取座位图</b><small>生成候选序列</small></div></li>
+          <li data-step="grabbing"><span class="dot"></span><div><b>发起预约</b><small>按偏好顺序尝试</small></div></li>
+          <li data-step="done"><span class="dot"></span><div><b>完成</b><small>结果推送到微信</small></div></li>
+        </ol>
+      </div>
+
+      <div class="card result hidden" id="resultCard">
+        <div class="result-head">
+          <div class="result-icon" id="resultIcon"></div>
+          <div>
+            <h2 id="resultTitle">抢座结果</h2>
+            <div class="muted" id="resultTime"></div>
+          </div>
+        </div>
+        <div class="result-seat" id="resultSeat"></div>
+        <div class="result-msg" id="resultMsg"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>最近记录</h2></div>
+        <ul class="history" id="historyList"></ul>
+        <div class="empty" id="historyEmpty">还没有记录</div>
+      </div>
+
+      <div class="card logs-card">
+        <div class="card-head">
+          <h2>日志</h2>
+          <button class="link" id="btnClearLogs">清空</button>
+        </div>
+        <div class="logs" id="logs"></div>
+      </div>
+
+    </aside>
+  </main>
+</div>
+
+<!-- 添加偏好 -->
+<div class="modal-backdrop hidden" id="prefBackdrop">
+  <div class="modal">
+    <h3>添加座位偏好</h3>
+    <div class="seg" id="prefModeSeg">
+      <button data-mode="names" class="active">指定座位</button>
+      <button data-mode="regex">区域匹配</button>
+      <button data-mode="any">任意座位</button>
+    </div>
+    <div id="prefInputWrap">
+      <label id="prefInputLabel" for="prefInput">座位名称</label>
+      <input id="prefInput" placeholder="例如：A区-012">
+      <p class="muted" id="prefHint">与座位图上的名称一致；多个用逗号分隔。</p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btnCancelPref">取消</button>
+      <button class="btn primary" id="btnSavePref">添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div class="modal-backdrop hidden" id="settingsBackdrop">
+  <div class="modal">
+    <h3>设置</h3>
+    <div class="field">
+      <label for="pushToken">PushPlus Token</label>
+      <input id="pushToken" placeholder="pushplus.plus 扫码后获取">
+      <p class="muted">抢座成功后推送到微信；留空则只在本页提示。</p>
+    </div>
+    <div class="field">
+      <label for="wecomHook">企业微信机器人 Webhook（可选）</label>
+      <input id="wecomHook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+    </div>
+    <div class="setting-row">
+      <div>
+        <b>Cookie 文件</b>
+        <div class="muted" id="cookieInfo">--</div>
+      </div>
+      <button class="btn small ghost" id="btnCheckLogin">检查登录</button>
+    </div>
+    <p class="muted">退出程序会同时中止正在等待或抢座的任务。</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btnTestPush">测试推送</button>
+      <button class="btn ghost quit" id="btnQuit">退出程序</button>
+      <div class="spacer"></div>
+      <button class="btn ghost" id="btnCancelSettings">取消</button>
+      <button class="btn primary" id="btnSaveSettings">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+requests>=2.31
+
+# 仅重新打包 exe 时需要
+pyinstaller>=6.10
