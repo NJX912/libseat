@@ -31,9 +31,10 @@ HERE = Path(__file__).resolve().parent
 API = "https://wechat.v2.traceint.com/index.php/graphql/"
 SITE = "https://wechat.v2.traceint.com/"
 UA = (
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
-    "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 "
-    "MicroMessenger/8.0.47 NetType/WIFI Language/zh_CN"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36 NetType/WIFI "
+    "MicroMessenger/7.0.20.1781(0x6700143B) WindowsWechat(0x63090a13) "
+    "UnifiedPCWindowsWechat(0xf2542035) XWEB/26134 Flue"
 )
 
 Q_ME = """query getCurrentUser {
@@ -112,12 +113,14 @@ class Client:
             "Accept": "application/json",
             "Origin": "https://web.traceint.com",
             "Referer": "https://web.traceint.com/",
-            "App-Version": "2.0.0",
+            "App-Version": "2.2.9",
         })
         raw = cookie_raw.strip()
         if raw.lower().startswith("cookie:"):
             raw = raw.split(":", 1)[1].strip()
-        for part in raw.replace("\n", ";").split(";"):
+        # 抓包工具常把多条 Cookie 用逗号拼起来，统一成分号
+        raw = raw.replace("\n", ";").replace(",", ";")
+        for part in raw.split(";"):
             part = part.strip()
             if "=" in part:
                 k, v = part.split("=", 1)
@@ -216,8 +219,14 @@ def notify(cfg, title, content):
 
 # ---------------------------------------------------------------- seat prefs
 
+def is_seat(s):
+    """lib_layout 里除座位外还有桌子和装饰条：type=1 且有名字的才是真座位。"""
+    return int(s.get("type") or 0) == 1 and bool((s.get("name") or "").strip())
+
+
 def build_candidates(seats, prefs):
     """按偏好顺序生成候选座位（去重，保持顺序）。"""
+    seats = [s for s in seats if is_seat(s)]
     out, seen = [], set()
 
     def add(seat):
@@ -229,9 +238,13 @@ def build_candidates(seats, prefs):
     for p in prefs or []:
         mode = (p.get("mode") or "").lower()
         if mode == "names":
-            want = set(p.get("values") or [])
+            want = list(p.get("values") or [])
+            by_name = {}
             for s in seats:
-                if s.get("name") in want:
+                by_name.setdefault(s.get("name"), s)
+            for name in want:
+                s = by_name.get(name)
+                if s is not None:
                     add(s)
         elif mode == "regex":
             import re
@@ -250,7 +263,7 @@ def build_candidates(seats, prefs):
 
 
 def parse_time(s):
-    """接受 6:30 / 06:30 / 06:30:00。"""
+    """接受 7:00 / 07:00 / 07:00:00。"""
     s = (s or "").strip()
     for fmt in ("%H:%M:%S", "%H:%M"):
         try:
@@ -418,7 +431,7 @@ def main():
         cands = fetch_candidates()
         return 1 if cands is None else do_grab(cfg, c, cands, "立即")
 
-    hhmmss = args.at or cfg.get("trigger_time", "06:30:00")
+    hhmmss = args.at or cfg.get("trigger_time", "07:00:00")
     target = datetime.combine(datetime.now().date(), parse_time(hhmmss))
     if datetime.now() > target:
         log.error("已过触发时间 %s，用 --now 立即抢或改 trigger_time", hhmmss)

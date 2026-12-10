@@ -31,7 +31,7 @@ WEB = Path(getattr(sys, "_MEIPASS", BASE)) / "web"
 DEFAULT_CONFIG = {
     "lib_id": 0,
     "lib_type": 0,
-    "trigger_time": "06:30:00",
+    "trigger_time": "07:00:00",
     "advance_ms": 120,
     "prefetch_seconds": 90,
     "max_attempts": 8,
@@ -46,6 +46,8 @@ HISTORY_FILE = BASE / "history.json"
 
 log = logging.getLogger("libseat")
 
+PORT = int(os.environ.get("LIBSEAT_PORT", "8765"))
+
 
 def ensure_config():
     if not CONFIG_FILE.exists():
@@ -57,11 +59,30 @@ def ensure_config():
         cfg = dict(DEFAULT_CONFIG)
     for k, v in DEFAULT_CONFIG.items():
         cfg.setdefault(k, v)
+    cfg.pop("lan_token", None)
     return cfg
 
 
 def save_config(cfg):
     CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def jwt_expire_at(cookie_text):
+    """从 Cookie 里的 Authorization JWT 读出 expireAt（秒级时间戳），读不到返回 None。"""
+    import base64
+    import re
+    m = re.search(r"Authorization=([A-Za-z0-9_.\-]+)", cookie_text or "")
+    if not m:
+        return None
+    parts = m.group(1).split(".")
+    if len(parts) < 2:
+        return None
+    payload = parts[1] + "=" * (-len(parts[1]) % 4)
+    try:
+        data = json.loads(base64.urlsafe_b64decode(payload))
+        return int(data.get("expireAt") or 0) or None
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------- 状态
@@ -78,6 +99,7 @@ class State:
         self.busy = False
         self.countdown_end = None
         self.countdown_start = None
+        self._cookie_exp_cache = (None, None)  # (mtime, expireAt)
         self.offset = 0.0
         self.login = {"ok": None, "name": "", "msg": "未检查"}
         self.libs = []
@@ -122,6 +144,16 @@ class State:
     def snapshot(self, since=0):
         with self.lock:
             cookie_ok = self.cookie_file.exists()
+            cookie_exp = None
+            if cookie_ok:
+                try:
+                    mtime = self.cookie_file.stat().st_mtime
+                    if self._cookie_exp_cache[0] != mtime:
+                        exp = jwt_expire_at(self.cookie_file.read_text(encoding="utf-8"))
+                        self._cookie_exp_cache = (mtime, exp)
+                    cookie_exp = self._cookie_exp_cache[1]
+                except Exception:
+                    cookie_exp = None
             return {
                 "seq": self.seq,
                 "phase": self.phase,
@@ -137,6 +169,7 @@ class State:
                 "has_cookie": cookie_ok,
                 "cookie_mtime": (datetime.fromtimestamp(self.cookie_file.stat().st_mtime)
                                  .strftime("%m-%d %H:%M") if cookie_ok else None),
+                "cookie_exp": cookie_exp,
                 "logs": [x for x in self.logs if x["seq"] > since],
             }
 
@@ -190,7 +223,7 @@ def run_worker(opts):
             raise RuntimeError("没有选择场馆")
 
         now_mode = bool(opts.get("now"))
-        time_str = opts.get("time") or st.config.get("trigger_time", "06:30:00")
+        time_str = opts.get("time") or st.config.get("trigger_time", "07:00:00")
         target = datetime.combine(datetime.now().date(), bot.parse_time(time_str))
         target_local = target.timestamp() - c.offset
         prefetch = int(opts.get("prefetch_seconds") or st.config.get("prefetch_seconds", 90))
@@ -342,6 +375,77 @@ def api_layout(body):
     }
 
 
+# ---------------------------------------------------------------- 座位图
+
+# 2026-12-10 实测（126500 与列表 seats_has 对上）：
+#   seat_status 1=可选(白) 2=暂离(灰) 3=有人(红)；0 只出现在非座位元素上
+SEAT_STATES = {1: "free", 2: "away", 3: "occupied", 4: "supervise"}
+# 非座位元素按 type 画成官方页面里的浅蓝小条
+FURN = {2: "desk", 7: "entrance"}
+
+
+def normalize_seat(s):
+    """把官方座位字段统一成前端认识的状态。"""
+    name = (s.get("name") or "").strip()
+    try:
+        raw = int(s.get("seat_status"))
+    except (TypeError, ValueError):
+        raw = None
+    try:
+        seat_type = int(s.get("type") or 0)
+    except (TypeError, ValueError):
+        seat_type = 0
+    if seat_type == 1 and name:
+        return {
+            "key": s.get("key"),
+            "name": name,
+            "x": s.get("x"),
+            "y": s.get("y"),
+            "type": seat_type,
+            "raw": raw,
+            "seat": True,
+            "state": SEAT_STATES.get(raw, "occupied"),
+        }
+    return {
+        "key": s.get("key"),
+        "name": name,
+        "x": s.get("x"),
+        "y": s.get("y"),
+        "type": seat_type,
+        "seat": False,
+        "state": FURN.get(seat_type, "bar"),
+    }
+
+
+def api_seatmap(body):
+    """电脑端座位图：真实座位 + 状态，前端点选后写入「指定座位」偏好。"""
+    require_cookie()
+    lib_id = int(body.get("lib_id") or 0)
+    if not lib_id:
+        raise RuntimeError("请先选择场馆")
+    lib_type = int(body.get("lib_type") or 0)
+    c = bot.Client(state.cookie_file.read_text(encoding="utf-8"))
+    lay, raw = c.layout(lib_id, lib_type)
+    if lay is None:
+        raise RuntimeError("座位图获取失败：" + json.dumps(raw, ensure_ascii=False)[:200])
+    seats = [normalize_seat(s) for s in lay.get("seats") or []]
+    seats = [s for s in seats if s["x"] is not None and s["y"] is not None]
+    counts = Counter(s["state"] for s in seats if s["seat"])
+    xs = [float(s["x"]) for s in seats]
+    ys = [float(s["y"]) for s in seats]
+    return {
+        "ok": True,
+        "lib_id": lib_id,
+        "max_x": max(xs) if xs else 0,
+        "max_y": max(ys) if ys else 0,
+        "total": lay.get("seats_total") or sum(counts.values()),
+        "seats_left": counts.get("free", 0),
+        "status_counts": dict(counts),
+        "seats": seats,
+        "fetched_at": time.time(),
+    }
+
+
 def api_start(body):
     if state.busy:
         raise RuntimeError("已有任务在运行，请先停止")
@@ -352,11 +456,20 @@ def api_start(body):
     if not prefs:
         raise RuntimeError("请至少添加一个座位偏好")
     if not body.get("now"):
-        bot.parse_time(body.get("time") or "")
+        hhmmss = body.get("time") or state.config.get("trigger_time", "07:00:00")
+        target = datetime.combine(datetime.now().date(), bot.parse_time(hhmmss))
+        try:
+            exp = jwt_expire_at(state.cookie_file.read_text(encoding="utf-8"))
+        except Exception:
+            exp = None
+        if exp and exp < target.timestamp():
+            raise RuntimeError(
+                f"Cookie 有效期至 {datetime.fromtimestamp(exp):%H:%M}，早于抢座时间 "
+                f"{target:%H:%M}；请先在微信里重新抓一次 Cookie")
     opts = {
         "lib_id": lib_id,
         "lib_type": int(body.get("lib_type") or 0),
-        "time": body.get("time") or state.config.get("trigger_time", "06:30:00"),
+        "time": body.get("time") or state.config.get("trigger_time", "07:00:00"),
         "now": bool(body.get("now")),
         "advance_ms": int(body.get("advance_ms") or state.config.get("advance_ms", 120)),
         "max_attempts": int(body.get("max_attempts") or state.config.get("max_attempts", 8)),
@@ -438,6 +551,7 @@ ROUTES = {
     ("POST", "/api/push/test"): api_push_test,
     ("POST", "/api/config"): api_config_save,
     ("POST", "/api/quit"): api_quit,
+    ("POST", "/api/seatmap"): api_seatmap,
 }
 
 
@@ -462,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, code, payload, ctype="application/json; charset=utf-8"):
+    def _send(self, code, payload, ctype="application/json; charset=utf-8", headers=None):
         if isinstance(payload, (dict, list)):
             payload = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         elif isinstance(payload, str):
@@ -471,6 +585,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in headers or []:
+            self.send_header(k, v)
         self.end_headers()
         try:
             self.wfile.write(payload)
@@ -603,6 +719,7 @@ def main():
             webbrowser.open(url)
         return 0
 
+    global PORT
     port = int(os.environ.get("LIBSEAT_PORT", "8765"))
     httpd = None
     for p in range(port, port + 20):
@@ -612,6 +729,7 @@ def main():
             break
         except OSError:
             continue
+    PORT = port
     if httpd is None:
         fatal("端口 8765-8784 都被占用了")
         return 1

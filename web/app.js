@@ -26,6 +26,9 @@ const S = {
   prefMode: "names",
   lastState: null,
   logSeq: 0,
+  map: null,
+  mapSel: [],
+  mapReq: 0,
 };
 
 const PHASE = {
@@ -99,13 +102,17 @@ async function boot() {
   poll();
   setInterval(ticker, 100);
   setInterval(() => {
+    if (document.hidden || S.busy) return;
+    if (!$("#mapWrap").closest(".hidden")) fetchSeatMap(true);
+  }, 8000);
+  setInterval(() => {
     $("#clock").textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false });
   }, 250);
 }
 
 function applyConfig() {
   const c = S.cfg || {};
-  $("#timeInput").value = c.trigger_time || "06:30:00";
+  $("#timeInput").value = c.trigger_time || "07:00:00";
   $("#advanceInput").value = c.advance_ms ?? 120;
   $("#attemptsInput").value = c.max_attempts ?? 8;
   S.prefs = normalizePrefs(c.seat_preferences);
@@ -148,13 +155,29 @@ function applyState(st) {
     $("#loginText").textContent = "未检查登录";
   }
 
-  // Cookie 提示条
+  // Cookie 提示条：没有文件或 JWT 已过期时提醒
+  S.cookieExp = st.cookie_exp || 0;
+  const expired = S.cookieExp && S.cookieExp * 1000 <= Date.now();
   const banner = $("#cookieBanner");
-  if (st.has_cookie || S.dismissedBanner) banner.classList.add("hidden");
-  else banner.classList.remove("hidden");
+  if ((st.has_cookie && !expired) || S.dismissedBanner) {
+    banner.classList.add("hidden");
+  } else {
+    banner.classList.remove("hidden");
+    banner.querySelector("b").textContent = st.has_cookie
+      ? "Cookie 已过期，请重新抓包"
+      : "还没检测到 Cookie";
+  }
 
   if (st.cookie_mtime) {
-    $("#cookieInfo").textContent = `已找到 cookie.txt（更新于 ${st.cookie_mtime}）`;
+    const expTxt = S.cookieExp
+      ? `，有效期至 ${new Date(S.cookieExp * 1000).toLocaleTimeString("zh-CN", {
+          hour12: false, hour: "2-digit", minute: "2-digit",
+        })}${expired ? "（已过期）" : ""}`
+      : "";
+    $("#cookieInfo").textContent = `已找到 cookie.txt（更新于 ${st.cookie_mtime}${expTxt}）`;
+    $("#loginPill").title = S.cookieExp
+      ? `Cookie 有效期至 ${new Date(S.cookieExp * 1000).toLocaleString("zh-CN", { hour12: false })}${expired ? "（已过期）" : ""}`
+      : "点击检查登录";
   } else {
     $("#cookieInfo").textContent = "未找到 cookie.txt";
   }
@@ -167,6 +190,7 @@ function applyState(st) {
       S.libs = st.libs;
       renderLibs();
       fetchLayout();
+      fetchSeatMap(true);
     }
   }
 
@@ -297,6 +321,7 @@ async function refreshLibs() {
   if (S.libs.length) {
     toast(`已加载 ${S.libs.length} 个场馆`, "ok");
     fetchLayout();
+    fetchSeatMap(true);
   }
 }
 
@@ -311,7 +336,10 @@ function renderLibs() {
   S.selectedLibId = found ? Number(want) : Number(S.libs[0].lib_id);
   sel.innerHTML = S.libs.map((x) => {
     const sub = x.seats_total ? ` · 余${x.seats_has ?? "-"}/${x.seats_total}` : "";
-    return `<option value="${esc(x.lib_id)}">${esc(x.lib_name)}${esc(sub)}</option>`;
+    const floor = x.lib_floor && !String(x.lib_name || "").includes(x.lib_floor)
+      ? `(${x.lib_floor})` : "";
+    const closed = x.is_open === false ? " [关闭]" : "";
+    return `<option value="${esc(x.lib_id)}">${esc(x.lib_name)}${esc(floor)}${esc(closed)}${esc(sub)}</option>`;
   }).join("");
   sel.value = String(S.selectedLibId);
 }
@@ -344,6 +372,199 @@ async function fetchLayout() {
       $("#seatStats").innerHTML = `<span class="stat warn">${esc(e.message)}</span>`;
     }
   }
+}
+
+// ---------------------------------------------------------------- 座位图
+
+function axisIndex(values, maxGap) {
+  const uniq = Array.from(new Set(values)).sort((a, b) => a - b);
+  const map = new Map();
+  let idx = 0;
+  uniq.forEach((v, i) => {
+    if (i > 0) {
+      const d = Math.round(v - uniq[i - 1]);
+      idx += Math.min(Math.max(d, 1), maxGap);
+    }
+    map.set(v, idx);
+  });
+  return { map, count: idx + 1 };
+}
+
+async function fetchSeatMap(quiet) {
+  const lib = currentLib();
+  const empty = $("#mapEmpty");
+  const box = $("#seatMap");
+  if (!lib) {
+    S.map = null;
+    S.mapSel = [];
+    box.innerHTML = "";
+    empty.textContent = "选择场馆后显示座位图";
+    empty.classList.remove("hidden");
+    return;
+  }
+  if (!S.hasCookie) {
+    S.map = null;
+    box.innerHTML = "";
+    empty.textContent = "缺少 cookie.txt，先抓包写入后再看实时座位";
+    empty.classList.remove("hidden");
+    return;
+  }
+  const my = ++S.mapReq;
+  try {
+    const r = await api("/api/seatmap", { lib_id: lib.lib_id, lib_type: lib.lib_type });
+    if (my !== S.mapReq) return;
+    S.map = r;
+    const t = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    $("#mapMeta").textContent = `余 ${r.seats_left} / ${r.total} · ${t}`;
+    empty.classList.add("hidden");
+    renderSeatMap();
+  } catch (e) {
+    if (my !== S.mapReq) return;
+    S.map = null;
+    S.mapSel = [];
+    box.innerHTML = "";
+    empty.textContent = "座位图加载失败：" + e.message;
+    empty.classList.remove("hidden");
+    $("#mapMeta").textContent = "";
+    if (!quiet) toast(e.message, "error");
+  }
+}
+
+function renderSeatMap() {
+  const lay = S.map;
+  const box = $("#seatMap");
+  if (!lay) return;
+  const all = (lay.seats || []).filter(
+    (s) => Number.isFinite(Number(s.x)) && Number.isFinite(Number(s.y)));
+  const seats = all.filter((s) => s.seat !== false && s.name !== "");
+  const furns = all.filter((s) => s.seat === false);
+  if (!seats.length) {
+    box.innerHTML = "";
+    $("#mapEmpty").textContent = "没有座位数据";
+    $("#mapEmpty").classList.remove("hidden");
+    return;
+  }
+  const xs = axisIndex(all.map((s) => Number(s.x)), 3);
+  const ys = axisIndex(all.map((s) => Number(s.y)), 3);
+  const avail = Math.max(320, $("#mapWrap").clientWidth - 22);
+  const cell = Math.max(16, Math.min(32, Math.floor(avail / xs.count)));
+  const rowStep = cell * 1.55;
+  const size = cell - 2;
+
+  box.style.width = `${xs.count * cell}px`;
+  box.style.height = `${ys.count * rowStep}px`;
+
+  const frag = document.createDocumentFragment();
+  const selNames = new Set(S.mapSel.map((x) => x.name));
+
+  for (const s of furns) {
+    const col = xs.map.get(Number(s.x));
+    const row = ys.map.get(Number(s.y));
+    const d = document.createElement("i");
+    d.className = `furn ${s.state || "bar"}`;
+    const vertical = s.state === "entrance" && Number(s.x) === Number(lay.max_x ?? 1e9);
+    if (vertical) {
+      d.style.left = `${col * cell + cell * 0.3}px`;
+      d.style.top = `${row * rowStep + 1}px`;
+      d.style.width = `${Math.max(4, cell * 0.38)}px`;
+      d.style.height = `${size}px`;
+    } else {
+      d.style.left = `${col * cell + 1}px`;
+      d.style.top = `${row * rowStep + cell * 0.3}px`;
+      d.style.width = `${size}px`;
+      d.style.height = `${Math.max(5, cell * 0.45)}px`;
+    }
+    frag.appendChild(d);
+  }
+
+  for (const s of seats) {
+    const col = xs.map.get(Number(s.x));
+    const row = ys.map.get(Number(s.y));
+    const el = document.createElement("div");
+    el.className = `seat ${s.state || "free"}`;
+    if (selNames.has(s.name)) el.classList.add("selected");
+    el.style.left = `${col * cell + 1}px`;
+    el.style.top = `${row * rowStep + 1}px`;
+    el.style.width = `${size}px`;
+    el.style.height = `${size}px`;
+    el.dataset.name = s.name;
+    el.dataset.key = s.key || "";
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = s.name;
+    num.style.fontSize = `${Math.max(7, Math.min(12, Math.floor(size * 0.46)))}px`;
+    el.appendChild(num);
+    const order = S.mapSel.findIndex((x) => x.name === s.name);
+    if (order >= 0) {
+      const b = document.createElement("i");
+      b.className = "order";
+      b.textContent = String(order + 1);
+      el.appendChild(b);
+    }
+    frag.appendChild(el);
+  }
+  box.innerHTML = "";
+  box.appendChild(frag);
+  updatePickedBar();
+}
+
+function updatePickedBar() {
+  const n = S.mapSel.length;
+  $("#pickedText").textContent = n
+    ? `已选 ${n} 个：${S.mapSel.map((x) => x.name).join("、")}`
+    : "未选座位";
+  $("#btnAddPicked").disabled = n === 0;
+  $("#btnClearPicked").disabled = n === 0;
+}
+
+function onMapClick(e) {
+  const el = e.target.closest(".seat");
+  if (!el || !el.dataset.name) return;
+  if (!el.classList.contains("free") && !el.classList.contains("selected")) return;
+  const name = el.dataset.name;
+  const idx = S.mapSel.findIndex((x) => x.name === name);
+  if (idx >= 0) {
+    S.mapSel.splice(idx, 1);
+  } else {
+    if (S.mapSel.length >= 10) return toast("最多选 10 个座位", "warn");
+    S.mapSel.push({ name, key: el.dataset.key || "" });
+  }
+  syncMapSelection();
+  updatePickedBar();
+}
+
+// 只改选中态，不重建座位图：连续快点也不会因为 DOM 被替换而丢点击
+function syncMapSelection() {
+  const sel = new Map(S.mapSel.map((x, i) => [x.name, i + 1]));
+  for (const el of document.querySelectorAll("#seatMap .seat")) {
+    const order = sel.get(el.dataset.name);
+    el.classList.toggle("selected", order !== undefined);
+    let badge = el.querySelector(".order");
+    if (order === undefined) {
+      if (badge) badge.remove();
+      continue;
+    }
+    if (!badge) {
+      badge = document.createElement("i");
+      badge.className = "order";
+      el.appendChild(badge);
+    }
+    badge.textContent = String(order);
+  }
+}
+
+function addPickedToPrefs() {
+  if (!S.mapSel.length) return;
+  const vals = S.mapSel.map((x) => x.name);
+  let at = S.prefs.findIndex((p) => p.mode === "any");
+  if (at < 0) at = S.prefs.length;
+  S.prefs.splice(at, 0, { mode: "names", values: vals });
+  S.mapSel = [];
+  renderPrefs();
+  saveConfig();
+  fetchLayout();
+  renderSeatMap();
+  toast(`已加入 ${vals.length} 个座位（第 ${at + 1} 项）`, "ok");
 }
 
 // ---------------------------------------------------------------- 偏好
@@ -444,7 +665,7 @@ function saveConfig() {
     try {
       const r = await api("/api/config", {
         seat_preferences: S.prefs,
-        trigger_time: $("#timeInput").value || "06:30:00",
+        trigger_time: $("#timeInput").value || "07:00:00",
         advance_ms: Number($("#advanceInput").value) || 120,
         max_attempts: Number($("#attemptsInput").value) || 8,
         lib_id: S.selectedLibId || 0,
@@ -461,7 +682,7 @@ async function start(now) {
   if (!S.prefs.length) return toast("请至少添加一个座位偏好", "warn");
   if (!S.hasCookie) return toast("缺少 cookie.txt，请先抓包写入", "error");
   const payload = {
-    time: $("#timeInput").value || "06:30:00",
+    time: $("#timeInput").value || "07:00:00",
     now: !!now,
     lib_id: lib.lib_id,
     lib_type: lib.lib_type,
@@ -630,9 +851,19 @@ function bindEvents() {
   });
   $("#libSelect").addEventListener("change", (e) => {
     S.selectedLibId = Number(e.target.value) || 0;
+    S.mapSel = [];
     saveConfig();
     fetchLayout();
+    fetchSeatMap(true);
   });
+
+  $("#seatMap").addEventListener("click", onMapClick);
+  $("#btnAddPicked").addEventListener("click", addPickedToPrefs);
+  $("#btnClearPicked").addEventListener("click", () => {
+    S.mapSel = [];
+    if (S.map) renderSeatMap(); else updatePickedBar();
+  });
+  $("#btnRefreshMap").addEventListener("click", () => fetchSeatMap(false));
 
   $("#btnStart").addEventListener("click", () => start(false));
   $("#btnNow").addEventListener("click", () => start(true));
