@@ -160,6 +160,7 @@ class Client:
             lay = resp["data"]["userAuth"]["reserve"]["libs"][0]["lib_layout"]
         except (KeyError, IndexError, TypeError):
             return None, resp
+        fix_seat_names(lay.get("seats") or [])
         return lay, resp
 
     def reserve(self, lib_id, seat_key):
@@ -170,6 +171,34 @@ class Client:
 
     def my_reserve(self):
         return self.gql("reserve", Q_MY_RESERVE)
+
+
+def fix_seat_names(seats):
+    """官方数据里个别座位 name 是 'undefined'（实测 515 自习室 181/183 中间那个）。
+
+    用 1..N 里唯一缺的编号补上（该位置实测左右是 183/181，即第 182 号）；
+    补不出来就用 key 兜底——预约只认 key，名字只用于显示和偏好匹配。
+    """
+    nums = set()
+    for s in seats:
+        n = (s.get("name") or "").strip()
+        if n.isdigit():
+            nums.add(int(n))
+    for s in seats:
+        raw = (s.get("name") or "").strip()
+        if int(s.get("type") or 0) != 1:
+            continue
+        if raw and raw.lower() not in ("undefined", "null", "none"):
+            continue
+        missing = next((n for n in range(1, (max(nums) if nums else 0) + 2)
+                        if n not in nums), None)
+        if missing is not None:
+            s["name"] = str(missing)
+            nums.add(missing)
+            log.warning("座位 %s 官方名称为 %r，按唯一缺号补为 %s",
+                        s.get("key"), raw, missing)
+        else:
+            s["name"] = f"座位{s.get('key')}"
 
 
 def err_code(resp):
@@ -259,6 +288,8 @@ def build_candidates(seats, prefs):
         elif mode == "any":
             for s in seats:
                 add(s)
+    # 当前就能约的座位优先（放号前全是占用，等价于原顺序）
+    out.sort(key=lambda s: 0 if s.get("seat_status") == 1 else 1)
     return out
 
 
