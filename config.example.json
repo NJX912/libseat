@@ -1,7 +1,7 @@
 {
   "lib_id": 0,
   "lib_type": 0,
-  "trigger_time": "06:30:00",
+  "trigger_time": "07:00:00",
   "advance_ms": 120,
   "prefetch_seconds": 90,
   "max_attempts": 8,

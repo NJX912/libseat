@@ -16,3 +16,7 @@ __pycache__/
 # 临时文件
 shot*.png
 *.tmp
+
+# 抓包产物（含 Cookie / 个人信息，切勿提交）
+capture.log
+capture_resp.log

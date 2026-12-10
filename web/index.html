@@ -37,7 +37,7 @@
     <div class="banner-icon">!</div>
     <div class="banner-body">
       <b>还没检测到 Cookie</b>
-      <span>在微信里打开图书馆选座页面，用 Fiddler 抓 <code>graphql</code> 请求的 Cookie，写入程序目录下的 <code>cookie.txt</code>。</span>
+      <span>在微信里打开图书馆选座页面，用 Fiddler 抓 <code>graphql</code> 请求的 Cookie，写入程序目录下的 <code>cookie.txt</code>。Cookie 有效期约 2 小时，抢座前请重新抓一次。</span>
     </div>
     <button class="btn small ghost" id="btnDismissBanner">知道了</button>
   </div>
@@ -89,7 +89,7 @@
         <div class="form-grid">
           <div class="field">
             <label for="timeInput">抢座时间</label>
-            <input type="time" id="timeInput" step="1" value="06:30:00">
+            <input type="time" id="timeInput" step="1" value="07:00:00">
           </div>
           <div class="field">
             <label for="advanceInput">提前毫秒</label>
@@ -104,6 +104,36 @@
         <div class="seat-stats" id="seatStats">
           <span class="stat muted">选择场馆后可查看座位概况</span>
         </div>
+      </div>
+
+      <div class="card seatmap-card">
+        <div class="card-head">
+          <h2>座位图</h2>
+          <div class="map-tools">
+            <span class="muted" id="mapMeta"></span>
+            <button class="link" id="btnRefreshMap">刷新</button>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="sw occupied"></i>有人</span>
+          <span><i class="sw away"></i>暂离</span>
+          <span><i class="sw supervise"></i>监督</span>
+          <span><i class="sw free"></i>可选</span>
+          <span><i class="sw selected"></i>已选</span>
+          <span><i class="sw entrance"></i>入口</span>
+        </div>
+        <div class="map-wrap" id="mapWrap">
+          <div class="seatmap" id="seatMap"></div>
+          <div class="map-empty" id="mapEmpty">选择场馆后显示座位图</div>
+        </div>
+        <div class="picked-bar">
+          <span class="muted" id="pickedText">未选座位</span>
+          <div class="picked-actions">
+            <button class="btn small ghost" id="btnClearPicked" disabled>清空选择</button>
+            <button class="btn small primary" id="btnAddPicked" disabled>加入座位偏好</button>
+          </div>
+        </div>
+        <p class="muted map-hint">点白色空位选座（最多 10 个，按点击顺序尝试）。加入后可在下方偏好里调整顺序。</p>
       </div>
 
       <div class="card">

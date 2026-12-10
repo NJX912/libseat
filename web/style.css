@@ -369,3 +369,89 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------------- 座位图 ---------------- */
+.map-tools { display: flex; align-items: center; gap: 12px; }
+.map-tools .link {
+  border: 0; background: none; padding: 0;
+  color: var(--primary); font-size: 12.5px; cursor: pointer;
+}
+.map-tools .link:hover { text-decoration: underline; }
+
+.seatmap-card .legend {
+  display: flex; flex-wrap: wrap; gap: 6px 16px;
+  padding: 2px 0 12px; color: #334155; font-size: 12.5px;
+}
+.seatmap-card .legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw {
+  display: inline-block; width: 13px; height: 13px;
+  border-radius: 3px; border: 1px solid #d8dee9; background: #fff;
+}
+.sw.occupied { background: #f56c6c; border-color: #f56c6c; }
+.sw.away { background: #d4d4d8; border-color: #d4d4d8; }
+.sw.supervise { background: #f5a623; border-color: #f5a623; }
+.sw.free { background: #fff; border-color: #d8dee9; }
+.sw.selected { background: #22a05a; border-color: #22a05a; }
+.sw.entrance { background: #93c5fd; border-color: #93c5fd; }
+
+.map-wrap {
+  position: relative;
+  max-height: 540px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfcff;
+  padding: 10px 8px;
+}
+.seatmap { position: relative; margin: 0 auto; }
+
+.map-empty {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  color: var(--muted); font-size: 13px;
+  pointer-events: none;
+}
+
+.seat {
+  position: absolute;
+  border-radius: 3px;
+  border: 1px solid #d8dee9;
+  background: #fff;
+  color: #475569;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+  user-select: none;
+  cursor: pointer;
+  transition: transform .06s;
+}
+.seat .num {
+  white-space: nowrap; line-height: 1; font-size: 8px; pointer-events: none;
+}
+.seat.occupied { background: #f56c6c; border-color: #ef5b5b; color: #fff; cursor: default; }
+.seat.away { background: #d4d4d8; border-color: #c9c9ce; color: #fff; cursor: default; }
+.seat.supervise { background: #f5a623; border-color: #e99a1c; color: #fff; cursor: default; }
+.seat.free:hover { border-color: var(--primary); color: var(--primary); }
+.seat.selected {
+  background: #22a05a; border-color: #1a8a4b; color: #fff;
+  box-shadow: 0 0 0 2px rgba(34, 160, 90, .25);
+  z-index: 2;
+}
+.seat .order {
+  position: absolute; top: -1px; right: -1px;
+  min-width: 11px; height: 11px; border-radius: 6px;
+  background: #fff; color: #1a8a4b;
+  font-size: 8px; line-height: 11px; text-align: center;
+  padding: 0 1px; font-weight: 700;
+}
+
+.furn { position: absolute; border-radius: 1px; pointer-events: none; z-index: 0; }
+.furn.desk { background: #d6e8ff; }
+.furn.bar { background: #b7d8ff; }
+.furn.entrance { background: #93c5fd; border-radius: 2px; }
+
+.picked-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-top: 12px;
+}
+.picked-actions { display: flex; gap: 8px; }
+.map-hint { margin: 8px 0 0; font-size: 12px; }
