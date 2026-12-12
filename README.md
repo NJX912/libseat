@@ -45,12 +45,21 @@
 
 ### 3.2 准备 Cookie
 
-系统只能用微信 OAuth 登录，没有账号密码接口，所以要复用你自己的微信会话 Cookie：
+系统只能用微信 OAuth 登录，没有账号密码接口，所以要复用你自己的微信会话 Cookie。Cookie 里的 `Authorization` 约 2 小时过期，**抢座前请重新抓一次**（见 3.3）。
 
-1. 在微信里打开学校图书馆选座页面，进入一次座位列表（确保产生了 `graphql` 请求）。
-2. 用抓包工具（Fiddler / Charles / mitmproxy）抓包，筛选 `wechat.v2.traceint.com/index.php/graphql/`。
-3. 任选一条请求，复制请求头里的整段 `Cookie`（形如 `PHPSESSID=...; ...`）。
-4. 在 `LibSeat.exe` 同目录新建文本文件 `cookie.txt`，粘贴保存（一行，UTF-8）。
+#### 3.2.1 用 Fiddler 手动抓（推荐）
+
+1. Fiddler Classic → `Tools → Options → HTTPS`：勾选 `Capture HTTPS CONNECTs` 和 `Decrypt HTTPS traffic`，点 `Actions → Trust Root Certificate`，弹窗全部选「是」。
+2. 保持 Fiddler 左下角显示 `Capturing`。
+3. 在微信里打开学校图书馆选座页面，进入一次场馆的座位列表，确保发出了 `graphql` 请求。最省事的是在装了 Fiddler 的电脑上用微信打开（把链接发到「文件传输助手」再点开）；用手机微信则要给手机 Wi-Fi 设代理并安装 Fiddler 证书，Android 7+ 可能不信任用户证书，抓不到就换电脑端。
+4. Fiddler 底部 QuickExec 输入 `select wechat.v2.traceint.com` 回车，左侧只留该域名的会话。
+5. 选中 `POST https://wechat.v2.traceint.com/index.php/graphql/`，右侧 `Inspectors → Request Headers`，复制整段 `Cookie:` 的值（形如 `PHPSESSID=...; ...`）。
+6. 在 `LibSeat.exe` 同目录新建 `cookie.txt`，粘贴保存（一行，UTF-8）。带不带 `Cookie:` 前缀都可以：程序会去掉前缀，并把逗号、换行统一转成分号。
+7. 验证：双击 `LibSeat.exe`，页面顶部显示绿色「已登录」；或运行 `py -I bot.py --check`。
+
+抓包结果含账号信息，用完把 Fiddler 的抓包存档删掉。
+
+#### 3.2.2 用 mitmproxy（仓库自带插件）
 
 本机用 mitmproxy 时可以直接跑仓库里的插件，只记录 traceint 请求：
 
